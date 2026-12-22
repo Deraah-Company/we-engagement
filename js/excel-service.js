@@ -87,6 +87,19 @@ function parsePositiveInt(val) {
   return Math.round(num);
 }
 
+// Parse KPIs% string into a comparable numeric score (e.g. "100.00%" -> 100, "98.5%" -> 98.5)
+// Returns null if blank/non-numeric so we safely treat missing KPIs as tied.
+function parseKpiScore(val) {
+  const txt = normalizeText(val).replace(/,/g, "");
+  if (!txt) return null;
+  const hasPct = txt.includes("%");
+  const num = parseFloat(txt.replace(/%/g, ""));
+  if (!Number.isFinite(num)) return null;
+  if (hasPct) return num;
+  // Raw decimal ratio like 0.985 or 1 -> normalize to percentage scale
+  return num <= 1 && num >= 0 ? num * 100 : num;
+}
+
 // Match an Account_Title (and optional Manager) to the best SPOC entry
 export function matchSpocForDepartment(accountTitle, manager, spocs) {
   if (!Array.isArray(spocs) || !spocs.length) return null;
@@ -253,6 +266,8 @@ export async function parseRawReportingExcel(file, spocs = []) {
 
   const cleanDepartments = [];
   const conflictTasks = [];
+  const autoQualifiedRows = [];
+  let excludedBelowCutoffCount = 0;
   const cycleId = `cycle_${Date.now()}`;
   let order = 0;
 
@@ -269,7 +284,87 @@ export async function parseRawReportingExcel(file, spocs = []) {
     const matchedSpoc = matchSpocForDepartment(g.accountTitle, primaryManager, spocs);
     const taskId = `task_${hashString(g.groupKey)}`;
 
-    if (g.rows.length > quota) {
+    // Case 1: Fewer or equal candidates than quota -> Everyone qualifies directly
+    if (g.rows.length <= quota) {
+      autoQualifiedRows.push(...g.rows);
+      cleanDepartments.push({
+        id: taskId,
+        accountTitle: g.accountTitle,
+        groupKey: g.groupKey,
+        month: g.month || chosenSheetName,
+        manager: managersList.join(" / "),
+        site: sitesList.join(" / "),
+        activeHC: g.activeHC,
+        quota,
+        totalInDept: g.rows.length,
+        candidateCount: g.rows.length,
+        spocId: matchedSpoc?.id || "",
+        owner: matchedSpoc?.owner || "",
+      });
+      continue;
+    }
+
+    // Case 2: More rows than quota -> Rank by KPIs% descending and check ONLY for a real tie at the cutoff!
+    const scored = g.rows.map((r) => ({ row: r, kpiNum: parseKpiScore(r.kpis) }));
+    const hasAnyKpi = scored.some((x) => x.kpiNum !== null);
+
+    let strictlyAbove = [];
+    let tiedAtCutoff = [];
+    let strictlyBelow = [];
+    let cutoffKpiLabel = "";
+
+    if (!hasAnyKpi) {
+      // No KPI values provided at all -> treat all rows as tied
+      tiedAtCutoff = g.rows;
+    } else {
+      scored.sort((a, b) => (b.kpiNum ?? -Infinity) - (a.kpiNum ?? -Infinity));
+      const cutoffItem = scored[quota - 1];
+      const cutoffVal = cutoffItem.kpiNum;
+      cutoffKpiLabel = cutoffItem.row.kpis || (cutoffVal !== null ? `${cutoffVal}%` : "");
+      const EPS = 1e-6;
+
+      for (const item of scored) {
+        if (cutoffVal === null) {
+          if (item.kpiNum !== null) strictlyAbove.push(item.row);
+          else tiedAtCutoff.push(item.row);
+        } else if (item.kpiNum !== null && item.kpiNum > cutoffVal + EPS) {
+          strictlyAbove.push(item.row);
+        } else if (item.kpiNum !== null && Math.abs(item.kpiNum - cutoffVal) <= EPS) {
+          tiedAtCutoff.push(item.row);
+        } else {
+          strictlyBelow.push(item.row);
+        }
+      }
+    }
+
+    const remainingSpots = quota - strictlyAbove.length;
+    excludedBelowCutoffCount += strictlyBelow.length;
+
+    if (tiedAtCutoff.length <= remainingSpots) {
+      // NO TIE at the cutoff! Top `quota` employees are clearly determined by highest KPIs%.
+      const winners = [...strictlyAbove, ...tiedAtCutoff];
+      autoQualifiedRows.push(...winners);
+      cleanDepartments.push({
+        id: taskId,
+        accountTitle: g.accountTitle,
+        groupKey: g.groupKey,
+        month: g.month || chosenSheetName,
+        manager: managersList.join(" / "),
+        site: sitesList.join(" / "),
+        activeHC: g.activeHC,
+        quota,
+        totalInDept: g.rows.length,
+        candidateCount: winners.length,
+        spocId: matchedSpoc?.id || "",
+        owner: matchedSpoc?.owner || "",
+      });
+    } else {
+      // REAL TIE at the cutoff!
+      // Any employees strictly above the cutoff are guaranteed auto-qualified winners.
+      if (strictlyAbove.length) {
+        autoQualifiedRows.push(...strictlyAbove);
+      }
+      // ONLY the tied candidates at the cutoff score go to the SPOC for the remaining spots!
       conflictTasks.push({
         id: taskId,
         cycleId,
@@ -280,15 +375,18 @@ export async function parseRawReportingExcel(file, spocs = []) {
         manager: managersList.join(" / "),
         site: sitesList.join(" / "),
         activeHC: g.activeHC,
-        quota,
-        candidateCount: g.rows.length,
+        totalQuota: quota,
+        autoQualifiedCount: strictlyAbove.length,
+        quota: remainingSpots,
+        tiedKpiLabel: cutoffKpiLabel,
+        candidateCount: tiedAtCutoff.length,
         spocId: matchedSpoc?.id || "",
         spocName: matchedSpoc?.spocName || "",
         owner: matchedSpoc?.owner || "",
         status: TASK_STATUS.PENDING,
         selectedKeys: [],
         note: "",
-        candidates: g.rows.map((r) => ({
+        candidates: tiedAtCutoff.map((r) => ({
           empKey: r.empKey,
           employeeName: r.employeeName,
           login: r.login,
@@ -302,20 +400,6 @@ export async function parseRawReportingExcel(file, spocs = []) {
           actual2: r.actual2,
         })),
         updatedAt: new Date().toISOString(),
-      });
-    } else {
-      cleanDepartments.push({
-        id: taskId,
-        accountTitle: g.accountTitle,
-        groupKey: g.groupKey,
-        month: g.month || chosenSheetName,
-        manager: managersList.join(" / "),
-        site: sitesList.join(" / "),
-        activeHC: g.activeHC,
-        quota,
-        candidateCount: g.rows.length,
-        spocId: matchedSpoc?.id || "",
-        owner: matchedSpoc?.owner || "",
       });
     }
   }
@@ -333,7 +417,8 @@ export async function parseRawReportingExcel(file, spocs = []) {
     totalRows: rows.length,
     totalDepartments: groupMap.size,
     cleanDepartmentCount: cleanDepartments.length,
-    cleanEmployeeCount: rows.length - conflictTasks.reduce((s, t) => s + t.candidateCount, 0),
+    cleanEmployeeCount: autoQualifiedRows.length,
+    excludedBelowCutoffCount,
     conflictDepartmentCount: conflictTasks.length,
     conflictCandidateCount: conflictTasks.reduce((s, t) => s + t.candidateCount, 0),
     conflictQuotaTotal: conflictTasks.reduce((s, t) => s + t.quota, 0),
@@ -342,6 +427,7 @@ export async function parseRawReportingExcel(file, spocs = []) {
   return {
     cycleMeta,
     rows,
+    autoQualifiedRows,
     cleanDepartments,
     conflictTasks,
   };
