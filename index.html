@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>WE Engagement — Monthly Recognition</title>
+  <link rel="icon" type="image/png" href="./assets/we-logo-circle.png" />
+
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap"
+    rel="stylesheet"
+  />
+
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <link rel="stylesheet" href="./css/styles.css" />
+</head>
+<body>
+  <div class="ambient-bg" aria-hidden="true"></div>
+  <div class="brand-topbar-accent"></div>
+
+  <header class="app-header">
+    <div class="header-inner">
+      <div class="brand-block" id="brandHome" role="button" tabindex="0">
+        <img src="./assets/we-logo-circle.png" alt="WE" class="brand-logo" />
+        <div class="brand-title-wrap">
+          <span class="brand-title">WE Engagement</span>
+          <span class="brand-sub">Monthly Recognition</span>
+        </div>
+      </div>
+
+      <nav class="main-nav" id="mainNav" aria-label="التنقل الرئيسي">
+        <button class="nav-btn active" data-route="upload">
+          <span class="nav-icon" data-icon="upload"></span>
+          <span>شيت الشهر</span>
+        </button>
+        <button class="nav-btn" data-route="outreach">
+          <span class="nav-icon" data-icon="users"></span>
+          <span>التواصل</span>
+          <span class="nav-badge hidden" id="navOutreachBadge">0</span>
+        </button>
+        <button class="nav-btn" data-route="vlookup">
+          <span class="nav-icon" data-icon="table"></span>
+          <span>الإيميلات والتصدير</span>
+        </button>
+        <button class="nav-btn" data-route="spocs">
+          <span class="nav-icon" data-icon="directory"></span>
+          <span>دليل الـ SPOC</span>
+        </button>
+        <button class="nav-btn" data-route="stages">
+          <span class="nav-icon" data-icon="stages"></span>
+          <span>المراحل</span>
+        </button>
+      </nav>
+
+      <div class="header-meta">
+        <span class="cycle-pill hidden" id="headerCyclePill"></span>
+      </div>
+    </div>
+  </header>
+
+  <main class="app-main" id="appMain">
+    <div class="loading-shell">
+      <div class="spinner"></div>
+    </div>
+  </main>
+
+  <div class="modal-backdrop hidden" id="modalBackdrop" aria-hidden="true">
+    <div class="modal-dialog" id="modalDialog" role="dialog" aria-modal="true"></div>
+  </div>
+
+  <div class="toast-stack" id="toastStack" aria-live="polite"></div>
+
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>
