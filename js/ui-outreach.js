@@ -342,7 +342,7 @@ function renderSingleTaskWorkspace(container, task, ownerObj) {
       </div>
       <div class="task-requirement-banner">
         <span>المطلوب:</span>
-        <strong class="num">اختيار ${task.quota} من أصل ${task.candidateCount}</strong>
+        <strong class="num">اختيار ${task.quota} من أصل ${task.candidateCount}${task.tiedKpiLabel ? ` (متساويين على ${esc(task.tiedKpiLabel)})` : ""}</strong>
       </div>
     </div>
 
