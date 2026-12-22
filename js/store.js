@@ -134,6 +134,7 @@ class AppStore {
     const localPayload = {
       cycleMeta: parsed.cycleMeta,
       rows: parsed.rows,
+      autoQualifiedRows: parsed.autoQualifiedRows || [],
       cleanDepartments: parsed.cleanDepartments,
     };
     this.state.localRaw = localPayload;
@@ -262,9 +263,23 @@ class AppStore {
 
   getFinalWinners() {
     const winners = [];
-    const conflictGroupKeys = new Set(this.state.tasks.map((t) => normalizeKey(t.accountTitle)));
 
-    if (this.state.localRaw?.rows?.length) {
+    // 1. Auto-qualified winners (all clean depts + strictly-above-cutoff winners from boundary-tie depts)
+    if (Array.isArray(this.state.localRaw?.autoQualifiedRows)) {
+      for (const r of this.state.localRaw.autoQualifiedRows) {
+        const ov = this.state.manualOverrides[r.empKey] || {};
+        winners.push({
+          ...r,
+          sourceType: "clean",
+          spocNote: "",
+          manualEmailPrimary: ov.emailPrimary,
+          manualEmailSecondary: ov.emailSecondary,
+          manualOnSite: ov.onSite,
+        });
+      }
+    } else if (this.state.localRaw?.rows?.length) {
+      // Backward compatibility for datasets stored before autoQualifiedRows existed
+      const conflictGroupKeys = new Set(this.state.tasks.map((t) => normalizeKey(t.accountTitle)));
       for (const r of this.state.localRaw.rows) {
         if (!conflictGroupKeys.has(normalizeKey(r.accountTitle))) {
           const ov = this.state.manualOverrides[r.empKey] || {};
